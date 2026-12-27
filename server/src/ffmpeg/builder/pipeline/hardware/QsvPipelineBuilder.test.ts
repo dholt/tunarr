@@ -1,5 +1,6 @@
 import { Watermark } from '@tunarr/types';
 import dayjs from 'dayjs';
+import duration from 'dayjs/plugin/duration.js';
 import { StrictOmit } from 'ts-essentials';
 import { FileStreamSource } from '../../../../stream/types.ts';
 import { TUNARR_ENV_VARS } from '../../../../util/env.ts';
@@ -11,6 +12,8 @@ import {
   VaapiProfiles,
 } from '../../capabilities/VaapiHardwareCapabilities.ts';
 import {
+  defaultHlsOptions,
+  HlsOutputFormat,
   ColorPrimaries,
   ColorRanges,
   ColorSpaces,
@@ -196,6 +199,41 @@ function buildPipeline(opts: {
 }
 
 describe('QsvPipelineBuilder', () => {
+  test.each([
+    [true, 90_000, false],
+    [true, 0, true],
+    [false, 90_000, true],
+  ] as const)(
+    'live H.264 clock with interlaced=%s and seek=%i',
+    (interlaced, start, reset) => {
+      dayjs.extend(duration);
+      const video = makeH264VideoInput();
+      const stream = video.streams[0];
+      if (!stream) throw new Error('Missing test video');
+      stream.interlaced = interlaced;
+      const output = new QsvPipelineBuilder(
+        fullCapabilities,
+        EmptyFfmpegCapabilities,
+        video,
+        null,
+        null,
+        null,
+        null,
+      ).build(
+        FfmpegState.create({
+          version: ffmpegVersion,
+          outputFormat: HlsOutputFormat(defaultHlsOptions),
+          start: dayjs.duration(start),
+        }),
+        makeDesiredFrameState(video),
+        DefaultPipelineOptions,
+      );
+      const command = output.getCommandArgs().join(' ');
+      expect(command.includes('setpts=PTS-STARTPTS')).toBe(reset);
+      expect(command).toContain('fps=');
+    },
+  );
+
   test('should work', () => {
     const capabilities = new VaapiHardwareCapabilities([]);
     const video = VideoInputSource.withStream(

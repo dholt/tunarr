@@ -177,10 +177,21 @@ export class QsvPipelineBuilder extends SoftwarePipelineBuilder {
     }
 
     if (this.desiredState.videoFormat !== VideoFormats.Copy) {
-      currentState = this.addFilterToVideoChain(
-        currentState,
-        new ResetPtsFilter(),
-      );
+      // An input seek starts audio at the selected time. The first decodable
+      // field can follow it by a fraction of a second. Resetting only video
+      // moves that picture ahead of the audio for the rest of the program.
+      const preserveStart =
+        ffmpegState.outputFormat.type === OutputFormatTypes.Hls &&
+        videoStream.codec === VideoFormats.H264 &&
+        videoStream.interlaced &&
+        ffmpegState.start &&
+        +ffmpegState.start > 0;
+      if (!preserveStart) {
+        currentState = this.addFilterToVideoChain(
+          currentState,
+          new ResetPtsFilter(),
+        );
+      }
 
       const setFrameRate =
         this.context?.videoStream.getNumericFrameRateOrDefault() ?? 24;

@@ -30,6 +30,22 @@ export function makeConstantOutputOption(opts: string[]): ConstantOutputOption {
   return new (class extends ConstantOutputOption {})(opts);
 }
 
+export function FillH264FieldPtsOutputOption() {
+  // A transport stream can carry both fields under one timestamp. FFmpeg splits them.
+  // A receiver that buffers by PTS will lose the second field and its references.
+  // The demuxer may already have supplied DTS. Only fill the missing PTS.
+  const secondField = [
+    'eq(PTS,NOPTS)',
+    'not(eq(PREV_INPTS,NOPTS))',
+    'gt(PREV_INDURATION,0)',
+    'eq(DURATION,PREV_INDURATION)',
+  ].join('*');
+  return makeConstantOutputOption([
+    '-bsf:v:0',
+    `setts=pts='if(${secondField},PREV_INPTS+PREV_INDURATION,PTS)':dts=DTS`,
+  ]);
+}
+
 export const ClosedGopOutputOption = () =>
   makeConstantOutputOption(['-flags', 'cgop']);
 

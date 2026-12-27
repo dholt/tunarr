@@ -51,8 +51,13 @@ export class NoStdInOption extends ConstantGlobalOption {
 }
 
 export class StandardFormatFlags extends ConstantGlobalOption {
-  constructor() {
-    super(['-fflags', '+genpts+discardcorrupt+igndts']);
+  constructor(keepDecodeTimes = false) {
+    super([
+      '-fflags',
+      keepDecodeTimes
+        ? '+genpts+discardcorrupt'
+        : '+genpts+discardcorrupt+igndts',
+    ]);
   }
 }
 

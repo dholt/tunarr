@@ -107,6 +107,7 @@ import {
   ClosedGopOutputOption,
   DoNotMapMetadataOutputOption,
   FastStartOutputOption,
+  FillH264FieldPtsOutputOption,
   makeConstantOutputOption,
   MapAllNonSubtitleStreamsOutputOption,
   MapAllStreamsOutputOption,
@@ -375,12 +376,18 @@ export abstract class BasePipelineBuilder implements PipelineBuilder {
       this.context,
     );
 
+    const { videoStream, ffmpegState } = this.context;
+    const copyFields =
+      ffmpegState.copyAllStreams &&
+      ffmpegState.outputFormat.type === OutputFormatTypes.HlsDirectV2 &&
+      videoStream?.codec === VideoFormats.H264 &&
+      videoStream.interlaced === true;
     this.context.pipelineSteps = [
       new NoStdInOption(),
       new HideBannerOption(),
       new NoStatsOption(),
       new LogLevelOption(this.context.ffmpegState.logLevel),
-      new StandardFormatFlags(),
+      new StandardFormatFlags(copyFields),
       NoDemuxDecodeDelayOutputOption(),
       ClosedGopOutputOption(),
     ];
@@ -431,7 +438,7 @@ export abstract class BasePipelineBuilder implements PipelineBuilder {
     }
 
     if (this.ffmpegState.copyAllStreams) {
-      return this.buildCopyAllPipeline();
+      return this.buildCopyAllPipeline(copyFields);
     }
 
     if (
@@ -532,12 +539,16 @@ export abstract class BasePipelineBuilder implements PipelineBuilder {
    * to the output without re-encoding. Used for passthrough modes
    * (hls_direct_v2).
    */
-  private buildCopyAllPipeline(): Pipeline {
+  private buildCopyAllPipeline(copyFields: boolean): Pipeline {
     this.pipelineSteps.push(
       MapAllNonSubtitleStreamsOutputOption(),
       new CopyVideoEncoder(),
       new CopyAudioEncoder(),
     );
+
+    if (copyFields) {
+      this.pipelineSteps.push(FillH264FieldPtsOutputOption());
+    }
 
     // Per-stream audio codec overrides for incompatible codecs
     // (e.g. DTS/TrueHD cannot be muxed into MPEG-TS).

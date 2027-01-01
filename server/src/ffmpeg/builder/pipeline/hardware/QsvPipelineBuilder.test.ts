@@ -172,6 +172,8 @@ const fullCapabilities = new VaapiHardwareCapabilities([
 
 function buildPipeline(opts: {
   videoInput?: VideoInputSource;
+  outputFormat?: FfmpegState['outputFormat'];
+  outputRate?: number;
   watermark?: WatermarkInputSource | null;
   capabilities?: VaapiHardwareCapabilities;
   pipelineOptions?: Partial<PipelineOptions>;
@@ -189,8 +191,10 @@ function buildPipeline(opts: {
   return builder.build(
     FfmpegState.create({
       version: { versionString: '7.1.1', isUnknown: false },
+      outputFormat: opts.outputFormat ?? MpegTsOutputFormat,
     }),
     new FrameState({
+      frameRate: opts.outputRate ?? null,
       isAnamorphic: false,
       scaledSize: video.streams[0]!.squarePixelFrameSize(FrameSize.FHD),
       paddedSize: FrameSize.FHD,
@@ -201,6 +205,47 @@ function buildPipeline(opts: {
 }
 
 describe('QsvPipelineBuilder', () => {
+  function hlsArgs(rate: string, outputRate?: number) {
+    const video = makeH264VideoInput('1:1');
+    const stream = video.streams[0];
+    if (!stream) throw new Error('Missing test video');
+    stream.frameRate = rate;
+    return buildPipeline({
+      videoInput: video,
+      outputFormat: HlsOutputFormat(defaultHlsOptions),
+      outputRate,
+    }).getCommandArgs();
+  }
+
+  test.each([
+    ['23.98', '23.98', '24', '96'],
+    ['24000/1001', String(24000 / 1001), '24', '96'],
+    ['29.97', '29.97', '30', '120'],
+    ['60000/1001', String(60000 / 1001), '60', '240'],
+    ['25', '25', '25', '100'],
+    ['24.42', '24.42', '24', '98'],
+    ['0/0', '24', '24', '96'],
+  ])(
+    'follows the input cadence with %s metadata and integer HLS keyframe intervals',
+    (rate, fallback, gop, interval) => {
+      const args = hlsArgs(rate);
+      const filters = args[args.indexOf('-filter_complex') + 1];
+      expect(filters).toContain(
+        `fps='if(gt(source_fps,0),source_fps,${fallback})'`,
+      );
+      expect(args).not.toContain('-r');
+      expect(args[args.indexOf('-g') + 1]).toBe(gop);
+      expect(args[args.indexOf('-keyint_min') + 1]).toBe(interval);
+    },
+  );
+
+  test('an explicit output frame rate takes precedence over the source', () => {
+    const args = hlsArgs('25', 30);
+    expect(args[args.indexOf('-filter_complex') + 1]).toContain('fps=30');
+    expect(args[args.indexOf('-r') + 1]).toBe('30');
+    expect(args[args.indexOf('-g') + 1]).toBe('30');
+  });
+
   test.each([
     ['h264', true, 90_000, true, false],
     ['h264', true, 0, true, true],
